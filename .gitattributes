@@ -1,0 +1,12 @@
+* text=auto
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.mjs text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.glb binary
+*.bin binary
+*.hdr binary
+*.ttf binary
+*.ogg binary
+*.wav binary

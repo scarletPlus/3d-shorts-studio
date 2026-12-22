@@ -1,0 +1,38 @@
+# yours, never shared
+.env
+/channel/
+/videos/
+/data/
+# installed on each computer
+/node_modules/
+/.venv/
+__pycache__/
+# downloaded assets (the starter set below is part of the repo)
+/assets/hdri/*
+!/assets/hdri/industrial_sunset_puresky_2k.hdr
+!/assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr
+!/assets/hdri/qwantani_dusk_2_puresky_2k.hdr
+/assets/models/polyhaven/*
+!/assets/models/polyhaven/grass_medium_01/
+!/assets/models/polyhaven/rock_moss_set_01/
+/assets/textures/*
+!/assets/textures/asphalt/
+!/assets/textures/bricks/
+!/assets/textures/concrete/
+!/assets/textures/dirt/
+!/assets/textures/forest_leaves_02/
+!/assets/textures/grass/
+!/assets/textures/gravel/
+!/assets/textures/metal-plates/
+!/assets/textures/planks/
+!/assets/textures/plaster/
+!/assets/textures/rock/
+!/assets/textures/rusty-metal/
+!/assets/textures/tiles/
+/assets/sfx/*
+!/assets/sfx/kenney-impact/
+!/assets/sfx/kenney-interface/
+!/assets/sfx/kenney-rpg/
+!/assets/sfx/kenney-scifi/
+!/assets/sfx/kenney-ui/
+/assets/LICENSES-added.md

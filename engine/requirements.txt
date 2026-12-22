@@ -1,0 +1,11 @@
+# pinned to the versions this was tested with (av 19 breaks faster-whisper 1.2.1; av 18.1.0 was withdrawn for a memory bug)
+av==18.1.1
+ctranslate2==4.9.0
+espeakng-loader==0.2.4
+faster-whisper==1.2.1
+kokoro-onnx==0.6.1
+numpy==2.5.5
+onnxruntime==1.32.0
+pillow==13.0.0
+scipy==1.18.1
+soundfile==0.14.0

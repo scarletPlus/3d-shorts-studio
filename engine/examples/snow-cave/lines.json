@@ -1,0 +1,5 @@
+[
+ { "id": "01", "text": "You're stuck in the snow, and it's minus forty." },
+ { "id": "02", "text": "So you dig into it. Snow is full of trapped air, so it holds your heat." },
+ { "id": "03", "text": "Congratulations! You built a snow cave.", "gap": 0.25 }
+]
