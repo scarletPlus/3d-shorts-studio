@@ -7,8 +7,14 @@
     m.music('wonder', energy=lambda t: 0 if t < m.word('02', 'So') else 2, stops=[(a, b)])   # original music, see STYLES
     m.amb('wind', 'snow', gain=.5)                              # code-made ambience (wind rain sea engine fire room) that follows a 0..1 curve from bl_events.json, or a function of time
     m.bed('freesound-storm/*', 1., gain=.4)                     # the same with a recording from assets/sfx/
-    m.on('dig', lambda e: m.fx_at(m.rec(m.KN('footstep_snow_002'), d=.6), e['t'], .7))    # sounds for the picture's events (KN = a Kenney sound, FS = Freesound)
+    m.standard()                                                # the kit's own sounds for events called blast, splash, clang, rubble, passby, steps, whoosh, pop, hit, ding
+    m.on('dig', lambda e: m.place(m.rec(m.KN('footstep_snow_002'), d=.6), e['t'], .7))    # your own sound for a picture event (KN = a Kenney sound, FS = Freesound)
+    m.amb('sea', m.during('02', '04'), gain=.6)                 # a place has its sound: only while these lines are on screen, cut with the picture
     m.master()                                                  # ducking, levels, limiter -> mix.wav (the build brings it to -14 LUFS)
+
+place() is the way to put a sound down: it ends with the shot (until='shot'; None = let it ring) and steps back while somebody speaks (under=.45: 45 % quieter
+under solid talk), so a bang never covers a word. fx_at() is the bare version without both. At the end master() names every picture event that has no sound, and the
+moments where the sounds are louder than the voice. LEVELS=1 before the command prints a table of voice, music, effects and beds per line.
 
 Music STYLES are written in code (no samples, no licences): playful (marimba, pizzicato, brushes; the escalation videos),
 wonder (celesta, soft pad, felt piano pulse; "you are the animal"), tense (low pulse, ticking, sub hits; true stories)."""
@@ -42,15 +48,35 @@ class Mix:
         p = os.path.join(s.DIR, 'bl_events.json'); bl = json.load(open(p)) if os.path.exists(p) else {}
         s.BL = bl.get('ev', []); s.CV = bl.get('curves', {})
         s.S = {L['id']: L['t0'] for L in s.TL['lines']}; s.E = {L['id']: L['t1'] for L in s.TL['lines']}
-        s.WD = {L['id']: L['words'] for L in s.TL['lines']}; s.TS = np.arange(s.N) / SR; s.handlers = {}
+        s.WD = {L['id']: L['words'] for L in s.TL['lines']}; s.TS = np.arange(s.N) / SR; s.handlers = {}; s._talk = None
+        p = os.path.join(s.DIR, 'anchors.json'); sh = json.load(open(p)).get('shots') if os.path.exists(p) else None
+        if not sh: L = s.TL['lines']; sh = [[q['id'], 0. if i == 0 else q['t0'], L[i + 1]['t0'] if i + 1 < len(L) else s.DUR] for i, q in enumerate(L)]
+        s.SHOTS = [(q[0], float(q[1]), float(q[2])) for q in sh]; s.CUTS = sorted({round(float(c), 3) for c in s.CV.get('cuts', [])} | {round(a, 3) for _, a, _ in s.SHOTS if a > 0})
     # ---- time ----
     def word(s, lid, w, n=0):
+        """the second at which a word of a line is said (n = 1: the second time it comes)"""
         hits = [x[1] for x in s.WD[lid] if _n(x[0]) == _n(w)]
         return hits[n] if len(hits) > n else s.S[lid]
     def curve(s, name, smooth=.15):
+        """loudness over time from a function of t, a curve the scene wrote (Film.run(curves=...)), or during()"""
+        if hasattr(name, '__len__') and not isinstance(name, str): return np.asarray(name, float)       # from during(): cut to the picture, not smoothed
         if callable(name): c = np.array([name(t) for t in s.TS[::480]], float); c = np.interp(s.TS, s.TS[::480], c)
+        elif isinstance(s.CV[name], dict): k = sorted((int(a), float(b)) for a, b in s.CV[name].items()); c = np.interp(s.TS, [a / s.CV['fps'] for a, _ in k], [b for _, b in k])      # a video in several sets: frame -> value
         else: c = np.interp(s.TS, np.arange(len(s.CV[name])) / s.CV['fps'], np.array(s.CV[name], float))
         return uniform_filter1d(c, max(1, int(smooth * SR))) if smooth else c
+    def shot_end(s, t):
+        """the moment the picture cuts away from what is on screen at t (a new line, or a cut inside a line)"""
+        return next((c for c in s.CUTS if c > t + .02), s.DUR)
+    def during(s, *lines, fade=.06):
+        """1 while these voice lines are on screen, 0 otherwise: the mask of a bed or an ambience, cut with the picture. ('02', 1.5, 4.) = only that part of the time"""
+        k = np.zeros(s.N)
+        for q in lines:
+            for a, b in [(q[-2], q[-1])] if isinstance(q, (tuple, list)) else [(a, b) for i, a, b in s.SHOTS if i == q]: k = np.maximum(k, np.clip(np.minimum((s.TS - a) / fade + .5, (b - s.TS) / fade + .5), 0, 1))
+        return k
+    def talk(s, t, d=.5):
+        """0..1: how much of the next d seconds somebody speaks"""
+        if s._talk is None: s._talk = uniform_filter1d((uniform_filter1d(np.abs(s.vo).mean(1), int(.05 * SR)) > .015).astype(float), int(.12 * SR))
+        a = int(max(0., t) * SR); return float(s._talk[a:a + int(d * SR)].mean()) if a < s.N else 0.
     # ---- sounds ----
     def nz(s, d): return s.rng.standard_normal(len(t_(d)))
     @staticmethod
@@ -59,9 +85,14 @@ class Mix:
         if ia: x[:ia] *= np.linspace(0, 1, ia)
         if ib: x[-ib:] *= np.linspace(1, 0, ib)
         return x
-    def FS(s, pat): return find('freesound-*/*' + pat + '*')[0]
-    def KN(s, pat): return find('kenney-*/**/*' + pat + '*')[0]
+    def FS(s, pat):
+        """a downloaded Freesound recording by a part of its name"""
+        return find('freesound-*/*' + pat + '*')[0]
+    def KN(s, pat):
+        """a Kenney sound by a part of its name"""
+        return find('kenney-*/**/*' + pat + '*')[0]
     def rec(s, path, d=None, start=0., pitch=1.):
+        """a recording, cut (start, d in seconds) and higher or lower (pitch)"""
         x = sample(path, pitch=pitch); a = int(start * SR); x = x[a:] if d is None else x[a:a + int(d * SR)]
         return s.fade(x.copy(), .01, .08 if d is None else min(.25, d / 3))
     @staticmethod
@@ -74,10 +105,74 @@ class Mix:
             if pos: y[:f] *= r
             m = min(L, n - pos); out[pos:pos + m] += y[:m]; pos += L - f
         return out
-    def fx_at(s, x, t, g=1., pan=0.): add(s.fx, x, t, g, pan)
-    def on(s, typ, fn): s.handlers[typ] = fn
+    def fx_at(s, x, t, g=1., pan=0.):
+        """a sound at second t, as it is; place() also ends it with the shot and keeps it under the voice"""
+        add(s.fx, x, t, g, pan)
+    def place(s, x, t, g=1., pan=0., until='shot', under=.45, tail=.12):
+        """A sound at t that ends with the shot it belongs to and steps back under words. until: 'shot', None (rings out) or a time. under: how much quieter under solid talk (0 = never).
+        tail: seconds it may run over the cut. pan: -1 left .. 1 right."""
+        if t < 0: x = x[int(-t * SR):]; t = 0.
+        e = s.shot_end(t) if until == 'shot' else until
+        if e is not None:
+            n = int((e + tail - t) * SR)
+            if n <= 0: return
+            if n < len(x): x = x[:n].copy(); f = min(n, int(max(.03, tail) * SR)); x[-f:] *= np.linspace(1, 0, f)
+        s.fx_at(x, t, g * (1 - under * s.talk(t, min(1., max(.15, len(x) / SR)))), pan)
+    def on(s, typ, fn):
+        """fn(e) is called by master() for every picture event of this type; e['t'] = when"""
+        s.handlers[typ] = fn
+    # ---- the kit's own sounds, written in code (a CC0 recording from assets/sfx/freesound-... goes on top when you downloaded one) ----
+    def _have(s, *pats):
+        for p in pats:
+            q = find('freesound*/**/*' + p + '*')
+            if q: return q[0]
+    def _grains(s, d, rate, lo, hi, tau=.03, fall=1.):
+        """many short ticks, dense at first: drops, gravel, splinters"""
+        out = np.zeros(int(d * SR)); n = int(rate * d); at = s.rng.random(n) ** (1 + fall) * (d - .08)
+        for a in at:
+            L = int(SR * tau * s.rng.uniform(.4, 1.6)); i = int(a * SR); y = s.rng.standard_normal(L) * np.exp(-np.arange(L) / (L / 4)); out[i:i + L] += (y * s.rng.uniform(.2, 1.) ** 2)[:max(0, len(out) - i)]
+        return bp(out, lo, hi)
+    def blast(s, t, v=1., far=0., pan=0., until='shot'):
+        """an explosion. far: 0 beside us (crack, body, rubble), 1 on the horizon (a dull roll, and later: use t + distance / 340)"""
+        d = 3.4; q = t_(d); w = s.nz(d); near = 1 - far; soft = np.minimum(1, q / (.002 + .05 * far)); cut_ = lambda x, a, b, k: lp(x, a) * np.exp(-q / k) + lp(x, b) * (1 - np.exp(-q / k))      # the bright part dies first
+        v = v * (1 - .62 * far); y = cut_(w, 5200 * near + 500, 420 + 500 * near, .09 + .13 * near) * (np.exp(-q / .16) + .42 * np.exp(-q / .62)) * 1.9 + lp(s.nz(d), 95) * 6 * np.exp(-q / .85) * (1 + .5 * np.interp(q, np.linspace(0, d, 24), s.rng.uniform(-1, 1, 24)))
+        y = np.tanh(y * soft * 1.5); y[:int(.012 * SR)] += hp(s.nz(.012), 1500) * np.linspace(1, 0, int(.012 * SR)) * .9 * near; s.place(norm(y) * .95, t, v, pan, until, .5, .3); s.place(s._sub(1.3, 36) * np.minimum(1, t_(1.3) / .004), t, v * .9, 0., until, .3, .3)
+        r = s._have('explosion', 'blast')
+        if r: s.place(lp(s.rec(r, 3.5), 9000 * near + 500), t, v * .8, -pan * .5, until, .5, .3)
+        if far < .5: s.place(norm(s._grains(2.2, 70, 500, 5200)) * np.minimum(1, t_(2.2) / .15), t + .35, v * .30 * near, -pan, until, .5, .2)
+    def splash(s, t, v=.8, size=1., pan=0., until='shot'):
+        """something hits the water. size: .4 a stone, 1 a man, 3 a bomb's column (lower and longer)"""
+        d = .9 + .5 * size; q = t_(d); k = size ** -.35; y = bp(s.nz(d), 260 * k, 5200 * k) * (np.minimum(1, q / .012) * np.exp(-q / (.16 + .10 * size)) + .28 * np.minimum(1, q / .15) * np.exp(-q / (.30 + .25 * size))); s.place(norm(y), t, v * .8, pan, until, .45)
+        s.place(norm(s._grains(d, 160, 900, 6500, .012, .4)), t + .10, v * .28, -pan, until, .45); s.place(thump(1., 58 * k), t, v * .8 * min(1.3, size ** .5), 0., until, .3); r = s._have('splash')
+        if r: s.place(s.rec(r, 2.), t, v * .6, -pan * .5, until, .45)
+    def clang(s, t, v=.6, pitch=1., pan=0., until=None):
+        """metal is hit. pitch: .4 a hull or a big door, 1 a tool, 1.6 a coin"""
+        d = 1.1; q = t_(d); y = sum(a * np.sin(2 * np.pi * 410 * pitch * f * q + f) * np.exp(-q / (k / pitch ** .5)) for f, a, k in ((1, 1, .30), (1.52, .7, .22), (2.31, .6, .16), (3.17, .45, .10), (4.6, .35, .06), (6.3, .25, .04))); n = int(.006 * SR); y[:n] += s.rng.standard_normal(n) * np.linspace(1.5, 0, n); s.place(norm(y), t, v * 1.3, pan, until); s.place(thump(1., 95 * pitch ** .5), t, v * .7, 0., until)
+    def rubble(s, t, v=.6, d=1.6, pan=0., until='shot'):
+        """stones, planks and plaster that come down"""
+        s.place(np.tanh(norm(s._grains(d, 85, 180, 3200, .05, .8)) * 3.), t, v * .85, pan, until); s.place(norm(lp(s.nz(d), 240) * np.exp(-t_(d) / (d / 3))), t, v * .6, 0., until)
+    def passby(s, t, v=.8, pan=.4, pitch=1., before=1.0, after=1.6, until='shot'):
+        """something fast goes past the camera at t (jet, train, truck, car): it grows, tears past from one side to the other, and its note drops. pitch: 1 a jet, .5 a truck"""
+        d = before + after; q = t_(d) - before; env = np.where(q < 0, np.exp(q / .30), np.exp(-q / .5)); r = 1.18 - .32 / (1 + np.exp(-q / .06)); ph = 2 * np.pi * np.cumsum(r * 620 * pitch) / SR; w = s.nz(d); tone = sum(np.sin(ph * k + k) / k for k in (1, 1.51, 2.02, 3.1)) * .16
+        y = (bp(w, 200 * pitch, 2600 * pitch) + lp(s.nz(d), 170) * 2.6 * np.where(q < 0, np.exp(q / .15), np.exp(-q / .8)) + tone + hp(w, 3000) * .25 * np.exp(-np.abs(q) / .12)) * env; y = np.tanh(norm(y) * 2.2); m = np.clip(.5 + q / .5, 0, 1); a = max(0., t - before); y = y[int((a - (t - before)) * SR):]; m = m[-len(y):]
+        s.place(y * (1 - m), a, v, -pan, None if until is None else (s.shot_end(t) if until == 'shot' else until), .45, .15); s.place(y * m, a, v, pan, None if until is None else (s.shot_end(t) if until == 'shot' else until), .45, .15)
+    def steps(s, t, n=1, rate=2., v=.5, pan=0., on='concrete'):
+        """footsteps from t: n of them, rate per second. on: a Kenney ground, concrete carpet grass snow wood"""
+        F = find('kenney-*/**/*footstep_' + on + '*')
+        for i in range(n): s.place(s.fade(sample(F[int(s.rng.integers(len(F)))], pitch=s.rng.uniform(.92, 1.08)).copy(), .001, .05), t + i / rate + (s.rng.uniform(-.02, .02) if i else 0), v * s.rng.uniform(.8, 1.), pan)
+    def standard(s):
+        """Gives these picture events the kit's own sounds: blast(v, far), splash(v, size), clang(v, pitch), rubble(v, dur), passby(v, pitch), steps(n, rate, on), whoosh, pop, hit, ding. K.ev(st, 'splash', t, size=3) in the scene is enough.
+        Call it first; your own m.on('blast', ...) after it wins."""
+        g = lambda e, k, d: e.get(k, d); pan = lambda e: float(e.get('pan', 0.))
+        s.on('blast', lambda e: s.blast(e['t'], g(e, 'v', 1.), g(e, 'far', 0.), pan(e))); s.on('splash', lambda e: s.splash(e['t'], g(e, 'v', .8), g(e, 'size', 1.), pan(e))); s.on('clang', lambda e: s.clang(e['t'], g(e, 'v', .6), g(e, 'pitch', 1.), pan(e)))
+        s.on('rubble', lambda e: s.rubble(e['t'], g(e, 'v', .6), g(e, 'dur', 1.6), pan(e))); s.on('passby', lambda e: s.passby(e['t'], g(e, 'v', .8), g(e, 'pan', .4), g(e, 'pitch', 1.))); s.on('steps', lambda e: s.steps(e['t'], int(g(e, 'n', 1)), g(e, 'rate', 2.), g(e, 'v', .5), pan(e), g(e, 'on', 'concrete')))
+        s.on('whoosh', lambda e: s.place(whoosh(g(e, 'dur', .4)), e['t'], g(e, 'v', .5), pan(e), None)); s.on('pop', lambda e: s.place(click(1.4), e['t'], g(e, 'v', .5), pan(e), None)); s.on('hit', lambda e: s.place(thump(1., 60), e['t'], g(e, 'v', .9), pan(e), None, .3)); s.on('ding', lambda e: s.place(s._bell(1568, .9, .8), e['t'], g(e, 'v', .5), pan(e), None))
+    def silent(s, *types):
+        """these picture events are meant to have no sound: no warning for them"""
+        for q in types: s.handlers.setdefault(q, lambda e: None)
     # ---- voice ----
     def voice(s):
+        """the narrator's lines, polished, each at its time"""
         lines = []
         for L in s.TL['lines']:
             x, sr = sf.read(os.path.join(s.DIR, 'voice', L['id'] + '.wav'), dtype='float64')
@@ -123,15 +218,30 @@ class Mix:
         tt = t_(d); f = f0 + 40 * np.exp(-tt * 9); return np.sin(2 * np.pi * np.cumsum(f) / SR) * env_exp(d, .45)
     # ---- the end ----
     def master(s, out='mix.wav', music_db=-11, fx_db=-8, bed_db=-19, music_peak=.23):
+        """the last line of every mix.py: places the event sounds, sets the levels under the voice, writes mix.wav, names events without a sound"""
+        last = {}; dumb = {}
         for e in sorted(s.EV + s.BL, key=lambda e: e['t']):
-            h = s.handlers.get(e.get('type'))
+            typ = e.get('type'); h = s.handlers.get(typ); same = json.dumps({k: v for k, v in e.items() if k != 't'}, sort_keys=True)
+            if same in last and e['t'] - last[same] < .02: continue                      # two shots that overlap both sent it
+            last[same] = e['t']
             if h: h(e)
+            elif typ: dumb.setdefault(typ, []).append(round(e['t'], 2))
+        for typ, ts in dumb.items(): print('NO SOUND FOR "%s" at %s: add m.on(%r, ...), or m.silent(%r) if that is right' % (typ, ', '.join('%.2f' % q for q in ts[:6]) + (' ...' if len(ts) > 6 else ''), typ, typ))
         venv = uniform_filter1d(np.abs(s.vo).mean(1), int(.12 * SR)); gate = uniform_filter1d((venv > .02).astype(float), int(.25 * SR))
         duck = db(music_db) * gate + (1 - gate)
         if np.abs(s.mu).max() > 0: s.mu *= music_peak / np.abs(s.mu).max()
         FX = db(fx_db); fxd = db(-4) * gate + (1 - gate); BED = db(bed_db); bdd = db(-6) * gate + (1 - gate)
         mix = s.vo + s.mu * duck[:, None] + s.fx * FX * fxd[:, None] + s.bd * BED * bdd[:, None]
         for c in range(2): mix[:, c] = limit(mix[:, c], .95)
+        under = (s.fx * FX * fxd[:, None] + s.bd * BED * bdd[:, None] + s.mu * duck[:, None]); w = int(.4 * SR); pw = lambda x: 20 * np.log10(np.sqrt(np.maximum(0, uniform_filter1d((x ** 2).mean(1), w))) + 1e-6); a, b = pw(s.vo), pw(under); bad = (gate > .6) & (b > a - 3); t = 0.; hot = []
+        while t < s.DUR:
+            i = int(t * SR); q = bad[i:i + SR // 4]
+            if len(q) and q.mean() > .5 and (not hot or t - hot[-1] > 1.): hot.append(round(t, 1))
+            t += .25
+        if hot: print('AS LOUD AS THE VOICE at', ', '.join('%.1f' % q for q in hot), 's: turn those sounds down or move them between the words')
+        if os.environ.get('LEVELS'):
+            print('line   from    to   voice  music     fx    bed   (dB)')
+            for i, a_, b_ in s.SHOTS: r_ = [20 * np.log10(np.sqrt((x[int(a_ * SR):int(b_ * SR)] ** 2).mean() + 1e-12)) for x in (s.vo, s.mu * duck[:, None], s.fx * FX * fxd[:, None], s.bd * BED * bdd[:, None])]; print('%-4s %6.2f %6.2f ' % (i, a_, b_) + ' '.join('%6s' % ('-' if q < -90 else '%.1f' % q) for q in r_))
         rms = lambda x: round(float(20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-12)), 1)
         print('bus rms dB  voice', rms(s.vo), ' music', rms(s.mu * duck[:, None]), ' fx', rms(s.fx * FX * fxd[:, None]), ' bed', rms(s.bd * BED * bdd[:, None]))
         sf.write(os.path.join(s.DIR, out), mix[:int(s.DUR * SR)].astype(np.float32), SR, subtype='PCM_24')

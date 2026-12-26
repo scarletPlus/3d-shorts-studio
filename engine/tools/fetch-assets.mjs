@@ -12,21 +12,22 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const A = p => path.join(ROOT, 'assets', p);
+const plain = e => { console.error(e.message === 'fetch failed' ? 'the site could not be reached: check the internet connection' : e instanceof TypeError ? `"${a[0] ?? ''}" was not found there in this size or as this kind of thing (names: polyhaven.com, ambientcg.com)` : e.message); process.exit(1); }; process.on('uncaughtException', plain);
+const A = p => { const f = path.join(ROOT, 'assets', p); if (path.relative(path.join(ROOT, 'assets'), f).startsWith('..')) throw new Error('downloads go into assets/ only'); return f; };
 const PY = [path.join(ROOT, '.venv/Scripts/python.exe'), path.join(ROOT, '.venv/bin/python')].find(p => fs.existsSync(p));
 const UA = { 'User-Agent': 'shorts3d-studio-assets/1.0' };
 const log = (what, src, url, lic = 'CC0 1.0') => fs.appendFileSync(A('LICENSES-added.md'), `| ${what} | ${src} | ${url} | ${lic} | ${new Date().toISOString().slice(0, 10)} |\n`);
 if (!fs.existsSync(A('LICENSES-added.md'))) { fs.mkdirSync(A(''), { recursive: true }); fs.writeFileSync(A('LICENSES-added.md'), '# Downloaded assets: where each one came from\n\n| asset | source | url | licence | fetched |\n|---|---|---|---|---|\n'); }
 
 async function get(url, out) {
-  const r = await fetch(url, { headers: UA, redirect: 'follow' }); if (!r.ok) throw new Error(`${r.status} ${url}`);
+  const r = await fetch(url, { headers: UA, redirect: 'follow' }); if (!r.ok) throw new Error(r.status === 404 ? `there is nothing at ${url}` : `the site answered ${r.status}: ${url}`);
   const buf = Buffer.from(await r.arrayBuffer()); if (out) { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, buf); } return buf;
 }
 const json = async url => JSON.parse((await get(url)).toString());
 const unzip = (zip, dest) => { const r = spawnSync(PY, ['-I', '-c', 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zip, dest], { stdio: 'inherit' }); if (r.status) throw new Error('unzip failed ' + zip); };
 const env = () => process.env;   // studio.mjs loads .env
 
-const [cmd, ...a] = process.argv.slice(2);
+const [what, ...a] = process.argv.slice(2), cmd = a[0] && what;   // without a name: only the list of commands
 if (cmd === 'hdri') {
   const [id, res = '2k'] = a, f = await json(`https://api.polyhaven.com/files/${id}`), u = f.hdri[res].hdr.url, out = A(`hdri/${id}_${res}.hdr`);
   await get(u, out); log(`hdri/${id}_${res}.hdr`, 'Poly Haven', `https://polyhaven.com/a/${id}`); console.log(out, (fs.statSync(out).size / 1e6).toFixed(1), 'MB');
@@ -47,9 +48,9 @@ if (cmd === 'hdri') {
   for (const f of fs.readdirSync(tmp)) { const m = f.match(/_(Color|Roughness|NormalGL)\.jpg$/); if (m) fs.copyFileSync(path.join(tmp, f), path.join(dir, { Color: 'color', Roughness: 'rough', NormalGL: 'normal' }[m[1]] + '.jpg')); }
   fs.rmSync(A('_tmp'), { recursive: true, force: true }); log(`textures/${name}`, 'ambientCG', `https://ambientcg.com/view?id=${id}`); console.log(dir, fs.readdirSync(dir));
 } else if (cmd === 'zip') {
-  const [url, dest, lic = 'CC0 1.0'] = a, tmp = A(`_tmp/${path.basename(dest)}.zip`);
-  await get(url, tmp); unzip(tmp, A(dest)); fs.rmSync(A('_tmp'), { recursive: true, force: true }); log(dest, lic.split(',')[0], url, lic.split(',').slice(1).join(',').trim() || 'CC0 1.0');
-  console.log(A(dest));
+  const [url, dest = '', lic = 'CC0 1.0'] = a, to = A(dest), tmp = A(`_tmp/${path.basename(dest)}.zip`);
+  await get(url, tmp); unzip(tmp, to); fs.rmSync(A('_tmp'), { recursive: true, force: true }); log(dest, lic.split(',')[0], url, lic.split(',').slice(1).join(',').trim() || 'CC0 1.0');
+  console.log(to);
 } else if (cmd === 'polypizza') {
   const [list, dest] = a; let n = 0, skip = 0;
   for (const row of fs.readFileSync(list, 'utf8').split(/\r?\n/).filter(Boolean)) {

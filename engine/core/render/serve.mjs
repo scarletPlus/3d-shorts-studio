@@ -20,6 +20,8 @@ export function resolveRequest(root, url) {
   const [base, rest] = filmDir && u.startsWith(MOUNT) ? [filmDir, u.slice(MOUNT.length)] : [root, u];
   const p = path.resolve(base, '.' + path.sep + rest.replace(/^\/+/, ''));
   if (p !== base && !p.startsWith(base + path.sep)) return { status: 403 };
+  const m = process.env.ROUGH_EVERY && /^(.*)[\\/]frames[\\/]f_(\d+)\.jpg$/.exec(p);   // the small moving version: the same page, over the small pictures in rough/ (every 3rd frame)
+  if (m) return { path: path.join(m[1], 'rough', `f_${String(+m[2] - +m[2] % +process.env.ROUGH_EVERY).padStart(4, '0')}.jpg`) };
   return { path: p };
 }
 export function serve(root, port = 0) {

@@ -98,9 +98,9 @@ export function stepPill(cx, t, a, b, n, text, o, W, H) {
   return k > .95 && f > .95 ? [{ id: 'step' + n, text: `${n} ${text}`, x0: x, y0: y - h / 2, x1: x + w, y1: y + h / 2 }] : [];
 }
 
-// a rubber stamp: "CRUNCH!", "MYTH", "ENGINES OUT". o: { x: 540, y: 600, color: red, rot: -.08, size: 96 }
+// a rubber stamp: "CRUNCH!", "MYTH", "TOO LATE". o: { x: 540, y: 600, color: red, rot: -.08, size: 96 }
 // readable stamps: each stamp stays up at least its reading time (1.5 s + 1 s per 15 letters, plus the pop and fade),
-// unless another stamp starts near the same spot first. Never shortens a stamp. (overnight 2026-12-18: readcheck)
+// unless another stamp starts near the same spot first. Never shortens a stamp.
 const _ST = []; let _SHOTS = [];
 // pass anchors.json .shots once: a stamp is never stretched into the next shot (it would cover that shot's labels)
 export const stampShots = shots => { _SHOTS = shots || []; };
@@ -124,7 +124,7 @@ export function stamp(cx, t, a, b, text, o, W, H) {
   return u > .95 && f > .95 ? [{ id: 'stamp' + text, text, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 }] : [];
 }
 
-// the payoff card: "CONGRATULATIONS!" + "YOU BUILT A PENGUIN". o: { y: 820, line1, color }
+// the payoff card: "CONGRATULATIONS!" + "YOU BUILT A SNOW CAVE". o: { y: 820, line1, color }
 export function endCard(cx, t, a, b, line2, o, W, H) {
   if (t < a || t >= b) return [];
   const U = H / 1920, k = back(seg(t, a, a + .35), 1.8), f = 1 - seg(t, b - .2, b), y = (o.y || 820) * U;

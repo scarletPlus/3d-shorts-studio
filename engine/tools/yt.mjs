@@ -4,7 +4,7 @@ const dec = s => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace
 const get = async u => { const r = await fetch(u, { headers: { 'Accept-Language': 'en', Cookie: 'SOCS=CAI' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(r.status === 404 ? 'YouTube has no channel at that link' : `YouTube answered ${r.status}`); return r.text(); };
 export function channelURL(s) {
   s = String(s || '').trim(); if (/^UC[\w-]{22}$/.test(s)) return `https://www.youtube.com/channel/${s}`; if (/^@[\p{L}\p{N}._-]{2,60}$/u.test(s)) return `https://www.youtube.com/${encodeURI(s)}`;
-  const u = new URL(/^https?:/i.test(s) ? s : 'https://' + s); if (!/^(www\.|m\.|studio\.)?youtube\.com$/i.test(u.hostname)) throw new Error('that is not a YouTube link');
+  let u; try { u = new URL(/^https?:/i.test(s) ? s : 'https://' + s); } catch { throw new Error('paste the link of the channel, like youtube.com/@name'); } if (!/^(www\.|m\.|studio\.)?youtube\.com$/i.test(u.hostname)) throw new Error('that is not a YouTube link');
   const m = /^\/(@[^/]+|channel\/UC[\w-]{22}|c\/[^/]+|user\/[^/]+)/.exec(u.pathname); if (!m) throw new Error('use the channel link, like youtube.com/@name'); return 'https://www.youtube.com/' + m[1];
 }
 export async function channel(link) {

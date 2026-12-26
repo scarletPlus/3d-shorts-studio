@@ -1,6 +1,6 @@
-# American 96's evening: above an overcast deck (the report: overcast at 7,000 ft, haze), the sun low in the west, warm.
-# The jet sits still at the origin flying +X; the cloud deck below scrolls past (deck_offset(t)).
-#   import sky; W = sky.world(sc); SUN = W['sun']; DECK = sky.deck(z=-1400.); sky.key(film, f, t, VJ)
+# High above the clouds: a photographed sky turned so that its sun stands where you want it, a warm haze at the horizon, a cloud deck seen from above.
+# The aircraft stays at the origin and flies towards +X; the deck below scrolls past.
+#   import sky; W = sky.world(sc); SUN = W['sun']; DECK, M = sky.deck(z=-1400.); sky.key_deck(film, f, M, speed * t)
 import bpy, math, os
 import numpy as np
 from mathutils import Vector

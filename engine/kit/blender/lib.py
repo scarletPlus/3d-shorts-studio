@@ -1,4 +1,4 @@
-# The Kitchen That Made No Smoke: shared pieces for the two sets (sky = the air war, camp = the cook and the stove).
+# Shared pieces for outdoor sets: models, materials, volumes, light tracers, grass, haze.
 #   models: model()/split() import a glTF once into a hidden collection, inst() places copies (collection instances)
 #   volumes: plume() smoke columns, mist() valley fog, Blast (fireball + smoke + dust + debris + light), Tracers
 import bpy, bmesh, os, math, random
@@ -559,7 +559,7 @@ def _hit(c, origin, direction):
 
 _RMATS = {}
 def roundels(c, spots, r=.55, colors=('#1d3f8f', '#f2f2ee', '#c42630')):
-    """French roundels (blue, white, red from the outside in) stuck to the model's surface. spots = [(origin, direction)] rays in model space."""
+    """Round emblems (rings of colour, from the outside in) stuck to the model's surface. spots = [(origin, direction)] rays in model space."""
     for i, (org, dr) in enumerate(spots):
         h = _hit(c, org, dr)
         if not h: print('roundel: no hit', org, dr); continue
@@ -586,13 +586,13 @@ def solid(c, name, into=None, pick=None, shift=None):
         ob = bpy.data.objects.new(name + '_' + o.name, me); into.objects.link(ob); ob.parent = root
     return root
 
-def ground_disc(name, center, r, zfn, res=.35, sets=('grass', 'red_laterite_soil_stones'), scale=(.35, .25), mask_scale=.12, c=None, lift=.06, tint=(None, None)):
-    """a fine textured ground patch (circle) laid over coarse terrain: two texture sets mixed by a noise mask"""
+def ground_disc(name, center, r, zfn, res=.35, sets=('grass', 'dirt'), scale=(.35, .25), mask_scale=.12, c=None, lift=.06, tint=(None, None)):
+    """a fine textured ground patch (circle) laid over coarse terrain: two texture sets mixed by a noise mask. zfn(x, y) -> ground height"""
     n = int(2 * r / res) + 1; xs = np.linspace(-r, r, n)
     X, Y = np.meshgrid(xs + center[0], xs[::-1] + center[1])
     Z = np.vectorize(zfn)(X, Y) + lift
-    import terrain as _TR
-    o = _TR.grid_mesh(name, X, Y, Z, None, c)
+    i = np.arange(n * n).reshape(n, n); me = bpy.data.meshes.new(name); me.from_pydata(np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1).tolist(), [], np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4).tolist())
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); o = bpy.data.objects.new(name, me); (c or bpy.context.scene.collection).objects.link(o)
     # cut to a circle: delete faces outside r
     bm = bmesh.new(); bm.from_mesh(o.data)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median().xy - Vector(center)).length > r], context='FACES'); bm.to_mesh(o.data); bm.free()

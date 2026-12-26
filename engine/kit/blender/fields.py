@@ -9,10 +9,10 @@ import lib as LB
 
 # stages: 0 flooded (just planted), 1 young rice, 2 seedbed / green rice, 3 ploughed mud, 4 stubble, 5 fallow grass, 6 vegetable beds
 SEASONS = {
-    # July 1967, the delta: the spring crop is in, the tenth-month crop going into flooded fields
-    'july': [(3, .06), (0, .34), (1, .38), (2, .12), (5, .06), (4, .04)],
-    # December 1967: harvested and dry, some fields flooded for the spring crop, winter vegetables on the higher plots
-    'december': [(3, .16), (0, .14), (6, .12), (5, .20), (4, .38)],
+    # wet season: one crop is in, the next one is going into flooded fields
+    'wet': [(3, .06), (0, .34), (1, .38), (2, .12), (5, .06), (4, .04)],
+    # dry season: harvested and dry, some fields flooded again, vegetables on the higher plots
+    'dry': [(3, .16), (0, .14), (6, .12), (5, .20), (4, .38)],
 }
 P_DEF = dict(block=210., theta0=.35, spread=1.1, wmin=9., wmax=20., lmin=25., lmax=70., bund=.3, path=1.35, canal=.6, inst=0.)
 
@@ -164,7 +164,7 @@ def paddy(N, L, wp, season, P=None):
     bund = M('SUBTRACT', 1., ST(G['db'], M('MULTIPLY', bw, .7), bw))
     btop = M('SUBTRACT', 1., ST(G['db'], .04, .12))
     bcol = X(M('MULTIPLY', btop, .3), X(M('MULTIPLY', ff, .8), '#5d6c38', '#747a46'), '#7d7256')
-    if season == 'december': bcol = X(.45, bcol, '#9a8c5e')
+    if season == 'dry': bcol = X(.45, bcol, '#9a8c5e')
     col = X(bund, col, bcol); rg = X(bund, rg, .88, 'FLOAT'); wt = X(bund, wt, 0., 'FLOAT')
     # block borders: raised dirt paths with grass verges, or canals
     pw = M('ADD', P['path'], M('MULTIPLY', M('SUBTRACT', fmid, .5), .6))
@@ -182,12 +182,11 @@ def paddy(N, L, wp, season, P=None):
     return col, rg, hgt, wt, G
 
 def ground_mat(name, season, wood=False, P=None, dry=None):
-    """the hero ground: attribute 'paddy' (1 = rice land: the field layout), 'air' (1 = mown airfield grass and laterite),
-    'wood' (far hills: canopy). Dry land as before (grass / laterite / macro patches)."""
-    import farm as FM
+    """the hero ground: attribute 'paddy' (1 = rice land: the field layout), 'air' (1 = short dry grass and bare soil),
+    'wood' (far hills: canopy). Dry land is grass, bare soil and big soft patches of colour. season: 'wet' or 'dry'."""
     m = LB._nm(name); nt = m.node_tree; N = nt.nodes; L = nt.links; b = N['Principled BSDF']
     wp = N.new('ShaderNodeNewGeometry').outputs['Position']; tc = N.new('ShaderNodeTexCoord')
-    _m = FM._m; _st = FM._step; X = lambda f, a, c, dt='RGBA': _mix(N, L, f, a, c, dt)
+    _m = lambda N, L, *q: _M(N, L)(*q); _st = _step; X = lambda f, a, c, dt='RGBA': _mix(N, L, f, a, c, dt)
     def tex(ts, sc_, tint=None):
         mp = N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (sc_,) * 3; L.new(tc.outputs['Object'], mp.inputs['Vector'])
         out = []
@@ -195,9 +194,9 @@ def ground_mat(name, season, wood=False, P=None, dry=None):
             t = N.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(LB.ASSETS + '/textures/%s/%s' % (ts, fn), check_existing=True); t.projection = 'FLAT'
             if nc: t.image.colorspace_settings.name = 'Non-Color'
             L.new(mp.outputs['Vector'], t.inputs['Vector']); out.append(t.outputs['Color'])
-        if tint: out[0] = FM._mul(N, L, out[0], tint)
+        if tint: mx = N.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'; mx.inputs['Factor'].default_value = 1.; L.new(out[0], mx.inputs[6]); mx.inputs[7].default_value = LB.rgba(tint); out[0] = mx.outputs[2]
         return out
-    gA = tex('grass', .3, '#a9a47e'); gB = tex('red_laterite_soil_stones', .5, '#b08f74')
+    gA = tex('grass', .3, '#a9a47e'); gB = tex('dirt', .5, '#b08f74')
     big = N.new('ShaderNodeTexNoise'); big.inputs['Scale'].default_value = .012; big.inputs['Detail'].default_value = 6.; L.new(wp, big.inputs['Vector'])
     sm = N.new('ShaderNodeTexNoise'); sm.inputs['Scale'].default_value = .2; sm.inputs['Detail'].default_value = 8.; L.new(wp, sm.inputs['Vector'])
     air = N.new('ShaderNodeAttribute'); air.attribute_name = 'air'

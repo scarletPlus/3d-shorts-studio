@@ -10,10 +10,11 @@ export const P = (...a) => path.join(ROOT, ...a);
 export const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 export const VIDEOS = P('videos'), DATA = P('data'), ENV = P('.env');
 export const readJSON = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-export function writeJSON(f, v) {          // write beside, then rename: a reader never sees half a file
-  fs.mkdirSync(path.dirname(f), { recursive: true }); const t = `${f}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(v, null, 1));
+export function writeText(f, s, o) {        // write beside, then rename: a reader never sees half a file
+  fs.mkdirSync(path.dirname(f), { recursive: true }); const t = `${f}.${process.pid}.tmp`; fs.writeFileSync(t, s, o);
   for (let i = 0; ; i++) try { fs.renameSync(t, f); return; } catch (e) { if (i > 20) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15); }
 }
+export const writeJSON = (f, v) => writeText(f, JSON.stringify(v, null, 1));
 
 // ---- keys (.env, never shown again once saved) ----
 export const KEYS = ['ELEVENLABS_API_KEY', 'YOUTUBE_API_KEY', 'FREESOUND_API_KEY'];
@@ -23,8 +24,8 @@ export function envFile() {
 }
 export function saveKey(name, value) {
   if (!KEYS.includes(name)) throw new Error('unknown key'); if (/[\r\n]/.test(value)) throw new Error('that key has a line break in it');
-  const e = envFile(); if (value) e[name] = value.trim(); else delete e[name];
-  fs.writeFileSync(ENV, Object.entries(e).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
+  let s = ''; try { s = fs.readFileSync(ENV, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const l = s.trimEnd().split(/\r?\n/).filter(x => x && !x.startsWith(`${name}=`)); if (value.trim()) l.push(`${name}=${value.trim()}`); writeText(ENV, l.join('\n') + '\n', { mode: 0o600 });   // everything else in the file stays
 }
 
 // ---- settings ----
@@ -84,7 +85,7 @@ export function gpuInfo() {
 // ---- videos ----
 export const FPS = 30;
 export const isSlug = s => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,40}$/.test(s);
-export function vdir(slug) { if (!isSlug(slug)) throw new Error(`"${slug}" is not a video name (small letters, numbers and dashes)`); return path.join(VIDEOS, slug); }
+export function vdir(slug) { if (slug === undefined) throw new Error('say which video: the name of its folder in videos/'); if (!isSlug(slug)) throw new Error(`"${slug}" is not a video name (small letters, numbers and dashes)`); return path.join(VIDEOS, slug); }
 export function getVideo(slug) { const v = readJSON(path.join(vdir(slug), 'video.json')); if (!v) throw new Error(`there is no video "${slug}" yet: node studio.mjs new ${slug} "Title"`); return v; }
 export const patchVideo = (slug, patch) => { const v = { ...getVideo(slug), ...patch }; writeJSON(path.join(vdir(slug), 'video.json'), v); return v; };
 const mt = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
@@ -115,4 +116,5 @@ export function estimate(slug) {           // from this video's own rendered fra
 }
 export const JOB = P('data/job.json');
 export const alive = pid => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-export function getJob() { const j = readJSON(JOB); if (j && j.status === 'running' && !alive(j.pid)) { j.status = 'failed'; j.error = 'the job stopped unexpectedly (was the computer restarted?). Finished frames are kept; start it again to continue.'; j.finished = Date.now(); writeJSON(JOB, j); } return j; }
+export function getJob() { const j = readJSON(JOB); if (j && j.status === 'running' && (!alive(j.pid) || (j.beat || j.started) < Date.now() - os.uptime() * 1000 - 6e4)) {   // from before a restart of the computer: its number may belong to another program now
+    j.status = 'failed'; j.error = 'the job stopped unexpectedly (was the computer restarted?). Finished frames are kept; start it again to continue.'; j.finished = Date.now(); writeJSON(JOB, j); } return j; }

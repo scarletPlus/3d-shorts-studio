@@ -7,7 +7,7 @@ export async function loadTimeline(url = 'timeline.json') {
   const S = id => LN[id] ? LN[id].t0 : TL.dur;                                   // start of line id
   const E = id => LN[id] ? LN[id].t1 : TL.dur;                                   // end of line id
   const norm = s => s.toLowerCase().replace(/[^a-z0-9']/g, '');
-  // the start of a word in a line; several spellings can be tried ('cofferdam', 'coffer')
+  // the start of a word in a line; several spellings can be tried ('grey', 'gray')
   const word = (id, ...alts) => { for (const w of alts) { const x = LN[id]?.words.find(x => norm(x[0]) === norm(w)); if (x) return x[1]; } console.warn('word not found', id, alts); return LN[id] ? LN[id].t0 : 0; };
   const wordEnd = (id, w) => { const x = LN[id]?.words.find(x => norm(x[0]) === norm(w)); return x ? x[2] : (LN[id]?.t1 ?? 0); };
   const SHOTS = TL.lines.map((l, i) => ({ id: l.id, a: i ? l.t0 : 0, b: i < TL.lines.length - 1 ? TL.lines[i + 1].t0 : TL.dur }));

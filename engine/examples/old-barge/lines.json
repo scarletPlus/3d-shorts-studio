@@ -1,0 +1,5 @@
+[
+ { "id": "01", "text": "This barge is full of fuel, and nobody is on board." },
+ { "id": "02", "text": "But somebody left a candle burning." },
+ { "id": "03", "text": "And he is still on the phone.", "gap": 0.25 }
+]

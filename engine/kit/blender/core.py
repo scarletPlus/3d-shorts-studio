@@ -10,7 +10,17 @@
 #   def apply(f, st): ...                   # key everything that is not the camera (film.B.key / film.kloc / film.hide...)
 #   film.run(shots=globals(), apply=apply, curves=lambda sts: {...}, defaults=lambda: {...})
 #
-# state dict: sid, sub, cam {pos,tgt,up,lens,fstop}, shake (0..1), shutter, evs [{t,type,...}], anch {name: 3D point}, + the video's own keys.
+# state dict: sid, sub, cam {pos,tgt,up,lens,fstop,focus,roll}, shake (0..1), shutter, evs [{t,type,...}], anch {name: 3D point}, + the video's own keys.
+#
+# Camera moves (all return a camera for st['cam']):
+#   glide(t, [(t0, camd(..)), ...])        eases to a stop at every key: "look here, now look there"
+#   fly(t, [(t0, camd(..)), ...])          flows through every key without stopping: one long take
+#   orbit(target, distance, az, el)        a place on a sphere round the target
+#   ride(cam, place, yaw)                  the camera travels with a moving thing; write its keys as if the thing stood still at (0, 0, 0)
+#   lag(way, t, .3)                        a place that comes a little behind way(t): give this to ride() and the thing moves inside the picture
+#   hand(cam, t, 1.)                       held by a person: a slow float, never a shake
+#   st['shake'] = jolt(t, t0)              a hard knock at t0 that dies away (blast, crash, heavy step)
+#   st['cam']['focus'] = V(point)          what is sharp (a 3D point or metres). Without it: the target. fly() moves it softly between keys that have one
 import bpy, sys, os, json, math, time
 import numpy as np
 from mathutils import Vector, Matrix, Quaternion
@@ -27,16 +37,23 @@ def ein(x): x = cl(x); return x ** 3
 def back(x, s=1.7): x = cl(x); return 1 + (s + 1) * (x - 1) ** 3 + s * (x - 1) ** 2
 def nrm(w): return ''.join(ch for ch in w.lower() if ch.isalnum() or ch == "'")
 
-def look_up(pos, tgt, up=(0, 0, 1)):
-    f = (Vector(tgt) - Vector(pos)).normalized(); r = f.cross(Vector(up)).normalized(); u = r.cross(f)
+def look_up(pos, tgt, up=(0, 0, 1), roll=0.):
+    """Rotation of a camera at pos that looks at tgt. roll tilts the horizon (radians)."""
+    f = (Vector(tgt) - Vector(pos)).normalized(); r = f.cross(Vector(up))
+    if r.length < 1e-4: r = f.cross(Vector((0, 1, 0)))                # straight up or down
+    r.normalize(); u = r.cross(f)
+    if roll: q = Quaternion(f, roll); r = q @ r; u = q @ u
     return Matrix((r, u, -f)).transposed().to_quaternion()
-def camd(pos, tgt, lens=30, fstop=16, up=(0, 0, 1)): return dict(pos=V(pos), tgt=V(tgt), lens=lens, fstop=fstop, up=V(up))
+def camd(pos, tgt, lens=30, fstop=16, up=(0, 0, 1), focus=None, roll=0.):
+    """One camera: where it stands, what it looks at, lens in mm (vertical 36 mm film). focus: None = sharp at tgt, or a 3D point, or metres."""
+    return dict(pos=V(pos), tgt=V(tgt), lens=lens, fstop=fstop, up=V(up), focus=focus, roll=float(roll))
 def ev(st, typ, t, **kw): st['evs'].append(dict(t=round(float(t), 3), type=typ, **kw))
 
 class Bake:
     """Collects keyframes for any property and writes them in one go (linear, or constant for switches)."""
     def __init__(s): s.d = {}
     def key(s, idb, path, idx, f, v, const=False):
+        if not isinstance(idb, bpy.types.ID): path = idb.path_from_id(path); idb = idb.id_data      # a modifier or a node: the curve can only live on its owner
         k = (id(idb), path, idx)
         if k not in s.d: s.d[k] = (idb, path, idx, [], const)
         s.d[k][3].append((f, float(v)))
@@ -106,9 +123,11 @@ class Film:
             tt = f / s.FPS; a = st['drift']
             off = V([math.sin(tt * .9) + .5 * math.sin(tt * 1.7 + 2), math.sin(tt * .7 + 1), .6 * math.sin(tt * 1.1 + 4)]) * .012 * a * np.linalg.norm(pos - tgt)
             pos = pos + off
-        q = look_up(pos, tgt, cs.get('up', (0, 0, 1))); cs['q'] = q; cs['pos'] = pos
+        q = look_up(pos, tgt, cs.get('up', (0, 0, 1)), cs.get('roll', 0.)); cs['q'] = q; cs['pos'] = pos; fo = cs.get('focus')
+        if fo is None: fo = float(np.linalg.norm(tgt - pos))
+        elif hasattr(fo, '__len__'): fo = max(.02, float(np.dot(V(fo) - pos, V(q @ Vector((0, 0, -1))))))     # a point: its depth along the view
         s.kloc(s.cam, f, pos); s.kquat(s.cam, f, q)
-        s.B.key(s.cam.data, 'lens', None, f, cs['lens']); s.B.key(s.cam.data, 'dof.focus_distance', None, f, float(np.linalg.norm(tgt - pos)))
+        s.B.key(s.cam.data, 'lens', None, f, cs['lens']); s.B.key(s.cam.data, 'dof.focus_distance', None, f, float(fo))
         s.B.key(s.cam.data, 'dof.aperture_fstop', None, f, cs.get('fstop', 16)); s.B.key(s.sc, 'render.motion_blur_shutter', None, f, st.get('shutter', .5))
 
     # ---- the run ----
@@ -147,7 +166,10 @@ class Film:
                 k = (e['type'], e['t'])
                 if a - .05 <= e['t'] < b and k not in seen: seen.add(k); out.append(e)
         out.sort(key=lambda e: e['t'])
-        return dict(ev=out, curves=dict(fps=s.FPS, **(s.curves(sts) if s.curves else {})))
+        cv = dict(s.curves(sts)) if s.curves else {}; own = sorted(s.FR) if s.FR is not None else None
+        if own is not None: cv = {k: {str(f): x for f, x in zip(own, v)} if isinstance(v, (list, tuple)) and len(v) == len(own) and not hasattr(v[0], '__len__') else v for k, v in cv.items()}      # one set of several: say which frame each value belongs to
+        cv.setdefault('cuts', sorted(float(c) for L in s.CUTS.values() for c in L))                       # the mix ends a sound where the picture cuts
+        return dict(ev=out, curves=dict(fps=s.FPS, **cv))
     def run(s, shots, apply, defaults=dict, curves=None, render_setup=None, spans=None, tag=None):
         """spans=[(t0, t1), ...]: this script owns only those times (a video split into sets, one Blender scene each); it bakes,
         renders and writes anchors/events only for them, to anchors_<tag>.json / bl_events_<tag>.json (merge: node studio.mjs merge <slug>)."""
@@ -182,12 +204,61 @@ class Film:
         return sts
 
 # ---- camera moves for shot functions ----
+def _fpoint(c):
+    """the point a camera is sharp at"""
+    fo = c.get('focus'); d = c['tgt'] - c['pos']
+    return c['tgt'] if fo is None else V(fo) if hasattr(fo, '__len__') else c['pos'] + d / max(1e-9, np.linalg.norm(d)) * fo
+def _same(*cams):
+    """if one key says what is sharp, every key gets a point, so the focus can travel from one to the next"""
+    if all(c.get('focus') is None for c in cams): return cams
+    return tuple(dict(c, focus=_fpoint(c)) for c in cams)
+
+def fly(t, keys, start=.3, end=1.):
+    """One long take: the camera passes through every key without stopping and never swings past one (Catmull-Rom).
+    keys = [(t, camd(...)), ...], at least two. start / end: how fast it already moves at the first and last key (0 = from rest, to rest; 1 = cut in while it moves)."""
+    T = [k[0] for k in keys]; C = _same(*[k[1] for k in keys]); n = len(T); t = min(max(t, T[0]), T[-1])
+    i = min(max(j for j in range(n) if T[j] <= t), n - 2); h = T[i + 1] - T[i]; u = (t - T[i]) / h
+    def curve(X):
+        def m(j):                                                     # speed at key j
+            if j == 0: return (X[1] - X[0]) / (T[1] - T[0]) * start
+            if j == n - 1: return (X[-1] - X[-2]) / (T[-1] - T[-2]) * end
+            a = (X[j] - X[j - 1]) / (T[j] - T[j - 1]); b = (X[j + 1] - X[j]) / (T[j + 1] - T[j])
+            return np.where(a * b > 0, 2 * a * b / np.where(np.abs(a + b) < 1e-9, 1., a + b), 0.)
+        return (2 * u ** 3 - 3 * u * u + 1) * X[i] + (u ** 3 - 2 * u * u + u) * h * m(i) + (3 * u * u - 2 * u ** 3) * X[i + 1] + (u ** 3 - u * u) * h * m(i + 1)
+    out = {k: curve([V(c[k]) for c in C]) for k in ('pos', 'tgt', 'up')}
+    out['lens'] = math.exp(curve([V(math.log(c['lens'])) for c in C])); out['fstop'] = math.exp(curve([V(math.log(c['fstop'])) for c in C]))
+    out['roll'] = float(curve([V(c.get('roll', 0.)) for c in C])); out['focus'] = None if C[0].get('focus') is None else curve([V(c['focus']) for c in C])
+    return out
+
+def lag(way, t, behind=.3, n=7):
+    """Where a moving thing was on average during the last `behind` seconds: a cameraman who reacts a moment late. way(t) -> (x, y, z)."""
+    return sum(V(way(t - behind * i / (n - 1))) for i in range(n)) / n
+
+def ride(cam, place, yaw=0.):
+    """The camera travels with a moving thing: cam is written as if the thing stood at (0, 0, 0) unturned; place and yaw (radians) say where it is now.
+    st['cam'] = ride(fly(t, KEYS), lag(boat, t), boat_yaw(t))"""
+    c, n = math.cos(yaw), math.sin(yaw); R = V([[c, -n, 0], [n, c, 0], [0, 0, 1]]); out = dict(cam); place = V(place)
+    for k in ('pos', 'tgt', 'focus'):
+        if hasattr(cam.get(k), '__len__'): out[k] = R @ V(cam[k]) + place
+    out['up'] = R @ V(cam.get('up', (0, 0, 1))); return out
+
+def hand(cam, t, a=1., seed=0.):
+    """A camera held by a person: a slow float of a few centimetres and a fraction of a degree. a = how much (0.5 calm, 2 nervous)."""
+    w = lambda *q: sum(math.sin(t * f + p + seed) * k for f, p, k in q); d = float(np.linalg.norm(cam['tgt'] - cam['pos'])); out = dict(cam)
+    out['pos'] = cam['pos'] + V([w((.9, 0, 1), (1.7, 2, .5), (3.1, 1, .16)), w((.7, 1, 1), (1.3, 0, .4)), w((1.1, 4, .6), (2.3, 1, .25))]) * .008 * a * min(d, 6.)
+    out['tgt'] = cam['tgt'] + V([w((.8, 3, 1), (2.1, 1, .35)), w((.6, 5, 1), (1.9, 2, .35)), w((1., 2, .8), (2.6, 4, .3))]) * .0035 * a * d * min(1., 35. / cam['lens'])
+    out['roll'] = cam.get('roll', 0.) + .004 * a * w((.7, 1, 1), (1.6, 3, .4)); return out
+
+def jolt(t, t0, k=1., fall=.35):
+    """A hard knock at t0 for st['shake']: full strength at once, gone after about three times `fall` seconds."""
+    return k * math.exp(-(t - t0) / fall) if t >= t0 else 0.
+
 def glide(t, keys):
     """One continuous camera (the single-take look): keys = [(t, camd(...)), ...]; eased between keys, never cuts."""
     if t <= keys[0][0]: return dict(keys[0][1])
     for (ta, A), (tb, Bk) in zip(keys, keys[1:]):
         if t < tb:
-            k = sss(seg(t, ta, tb)); out = {n: lerp(A[n], Bk[n], k) for n in A}
+            k = sss(seg(t, ta, tb)); A, Bk = _same(A, Bk); out = {n: None if A[n] is None else lerp(A[n], Bk[n], k) for n in A}
             out['lens'] = math.exp(lerp(math.log(A['lens']), math.log(Bk['lens']), k))
             return out
     return dict(keys[-1][1])

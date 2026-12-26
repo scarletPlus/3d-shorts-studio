@@ -2,7 +2,7 @@
 # a cut-open block of earth (the cross-section look) with holes dug by booleans, water.
 #
 #   import stage as SG
-#   SG.world(sc, 'day'); SG.sun(sc); SG.eevee(sc, samples=32)
+#   SG.world(sc, 'day'); SG.sun(sc); SG.eevee(sc, samples=32)   # fast renderer; SG.cycles(sc, samples=48) = the slow, exact one for a few hard shots (smoke, water, glass)
 #   g = SG.ground('snow', size=200)
 #   blk = SG.cutaway('soil', (-4, 4, -1, 6, -5, 0))          # x0 x1 y0 y1 z0 z1; the -Y face is the clean cut, facing the camera
 #   SG.dig(blk, cutter_obj)                                    # a hole shaped like cutter_obj (animate its scale to dig)
@@ -49,13 +49,38 @@ def _set(o, k, v):
     except Exception as e: print('skip', k, e)
 
 def eevee(sc, samples=32, res=1., fps=30, bloom=.4, size=(1080, 1920), mblur=True):
-    r = sc.render; r.engine = 'BLENDER_EEVEE'; r.resolution_x, r.resolution_y = size; r.resolution_percentage = int(res * 100); r.fps = fps
+    """The fast renderer, on the graphics card. Call it in render_setup.
+    With the environment variable STUDIO_ENGINE=cpu the same scene is drawn by Cycles on the processor instead: slow, for a test picture while the graphics card is busy."""
+    if os.environ.get('STUDIO_ENGINE') == 'cpu': return cycles(sc, samples, res, fps, bloom, size, mblur, device='CPU')
+    r = sc.render; r.engine = 'BLENDER_EEVEE'
     ee = sc.eevee
     for k, v in dict(taa_render_samples=samples, use_raytracing=True, ray_tracing_method='SCREEN', use_shadows=True, shadow_ray_count=2, shadow_step_count=6,
                      use_fast_gi=True, fast_gi_method='GLOBAL_ILLUMINATION', motion_blur_steps=1, volumetric_tile_size='8').items(): _set(ee, k, v)
     try: ee.ray_tracing_options.resolution_scale = '1'; ee.ray_tracing_options.use_denoise = True
     except Exception as e: print('skip rt opts', e)
     _set(ee, 'shadow_pool_size', '1024')
+    _output(sc, res, fps, bloom, size, mblur)
+
+def cycles(sc, samples=48, res=1., fps=30, bloom=.4, size=(1080, 1920), mblur=True, device='GPU', threads=None):
+    """The exact renderer: real light inside smoke, fire, water and glass, 3 to 20 times slower than eevee(). Use it for a set with few seconds in it.
+    device 'GPU' takes the best card it finds and falls back to the processor. threads: how many processor threads (default: Blender's -t, or all)."""
+    r = sc.render; r.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'
+    if device == 'GPU':
+        pr = bpy.context.preferences.addons['cycles'].preferences
+        for kind in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
+            try: pr.compute_device_type = kind; pr.get_devices_for_type(kind)
+            except Exception: continue
+            on = [d for d in pr.devices if d.type == kind]
+            if on: [setattr(d, 'use', d.type == kind) for d in pr.devices]; cy.device = 'GPU'; print('cycles on', kind, on[0].name); break
+    for k, v in dict(samples=samples, use_adaptive_sampling=True, adaptive_threshold=.03, use_denoising=True, denoiser='OPENIMAGEDENOISE', sample_clamp_indirect=6., max_bounces=8, diffuse_bounces=3, glossy_bounces=3,
+                     transmission_bounces=6, transparent_max_bounces=24, volume_bounces=2, volume_biased=True, volume_step_rate=1., volume_max_steps=256, caustics_reflective=False, caustics_refractive=False).items(): _set(cy, k, v)
+    r.use_persistent_data = False                                     # keeping the scene between frames is faster, but things that change shape (water) went missing in some frames
+    if threads: r.threads_mode = 'FIXED'; r.threads = threads
+    _output(sc, res, fps, bloom, size, mblur)
+
+def _output(sc, res, fps, bloom, size, mblur):
+    """picture size, motion blur, colours and glow: the same for both renderers"""
+    r = sc.render; r.resolution_x, r.resolution_y = size; r.resolution_percentage = int(res * 100); r.fps = fps
     r.use_motion_blur = mblur; r.motion_blur_shutter = .5
     r.image_settings.file_format = 'JPEG'; r.image_settings.quality = 93
     vs = sc.view_settings; vs.view_transform = 'AgX'

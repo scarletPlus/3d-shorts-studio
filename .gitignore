@@ -1,5 +1,5 @@
 # yours, never shared
-.env
+.env*
 /channel/
 /videos/
 /data/

@@ -26,7 +26,7 @@ function frame(i) {
 }
 
 const captions = makeWordCaptions(TL, { keys: ['minus', 'forty.', 'dig', 'trapped', 'air,', 'heat.', 'snow', 'cave.'] });
-const T = { forty: word('01', 'forty.'), dig: word('02', 'dig'), air: word('02', 'trapped'), heat: word('02', 'heat.'), congrats: word('03', 'Congratulations!') };
+const T = { forty: word('01', 'forty.'), dig: word('02', 'dig'), air: word('02', 'trapped'), heat: word('02', 'heat.'), congrats: word('03', 'Congratulations!'), roof: word('03', 'snow') - .1 };
 const LB = [
   { id: 'air', text: 'TRAPPED AIR', a: () => T.air - .3, b: () => S('03') - .02, at: t => off(anc('wall', t), -60, -330), to: t => anc('wall', t) },
 ];
@@ -38,7 +38,7 @@ function overlay(t) {
   labels.draw(cx, t, W, H);
   const temp = t => -10 - 30 * Math.min(1, Math.max(0, (t - .3) / (T.forty - .3)));
   extra.push(...hudPill(cx, t, .25, T.congrats - .1, temp, { label: 'OUTSIDE', fmt: v => `${Math.round(v)}°`, y: 300, color: '#7fd3ff' }, W, H));
-  extra.push(...endCard(cx, t, T.congrats - .3, TL.dur + 1, 'YOU BUILT A SNOW CAVE', { y: 640, line1: 'CONGRATS!' }, W, H));
+  extra.push(...endCard(cx, t, T.congrats - .3, T.roof, 'YOU BUILT A SNOW CAVE', { y: 380, line1: 'CONGRATS!' }, W, H));      // gone when the roof cracks: the joke needs a clear picture
   captions(cx, t, W, H);
 }
 

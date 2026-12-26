@@ -65,16 +65,16 @@ def tint(c, sat=(.72, .95), val=(.84, 1.04), straw=.3, col='#b2a46a'):
 def grass():
     """six photoscanned clumps of polyhaven grass_medium_01: large a-c, mid c, small a-b (the others carry seed heads that render as dark flags)"""
     good = ('large_a', 'large_b', 'large_c', 'mid_c', 'small_a', 'small_b')
-    return tint(variants('grassm', 'polyhaven/grass_medium_01', pick=lambda n: any(g in n for g in good)), sat=(.95, 1.12), val=(.92, 1.1), straw=.25, col='#c9b77a')
+    c = variants('grassm', 'polyhaven/grass_medium_01', pick=lambda n: any(g in n for g in good))
+    for m in {q.material for o in c.objects for q in o.material_slots if q.material}:          # the picture's empty parts are black and its alpha says "filled": what is nearly black counts as empty, or blades close to the lens turn black
+        T = m.node_tree; b = next(q for q in T.nodes if q.type == 'BSDF_PRINCIPLED'); im = next((q for q in T.nodes if q.type == 'TEX_IMAGE' and 'diff' in q.image.name), None)
+        if im is None or T.nodes.get('filled'): continue
+        g = T.nodes.new('ShaderNodeMath'); g.name = 'filled'; g.operation = 'GREATER_THAN'; g.inputs[1].default_value = .012; T.links.new(im.outputs[0], g.inputs[0]); T.links.new(g.outputs[0], b.inputs['Alpha'])
+    return tint(c, sat=(.95, 1.12), val=(.92, 1.1), straw=.25, col='#c9b77a')
 
 def weeds():
-    if not os.path.isdir(os.path.join(LB.MOD, 'smoke/some_foliage')): return grass()    # that pack is not free to share: the same photoscanned grass, used taller
-    """some_foliage: three real grasses (Grass_01-03; 04-08 are clover leaves), dead bushes (.9 m), ferns (.7 m)"""
-    def h(n):
-        if 'DeadBush' in n: return .95
-        if 'Fern' in n: return .75
-        return {'01': .8, '07': .7}.get(n.split('_')[2], .5)
-    return tint(variants('weeds', 'smoke/some_foliage', height=h, pick=lambda n: 'DeadBush' not in n and ('Grass' not in n or any(g in n for g in ('Grass_01', 'Grass_02', 'Grass_03')))), sat=(.95, 1.1), val=(.9, 1.05), straw=.15, col='#c9b77a')
+    """the taller, wilder part of a meadow: the same photoscanned grass, placed bigger"""
+    return grass()
 
 def stones():
     return variants('stones', 'polyhaven/rock_moss_set_01')

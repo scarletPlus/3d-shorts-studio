@@ -299,7 +299,7 @@ def walk_path(points, t0, speed=1.35):
 class Creature:
     """Any rigged glTF with its own clips (the Quaternius animals in assets/models/animals).
     c = Creature(path, length=.7, coll=..., name='frog'); c.play([(t, 'Frog_Idle', {loop, speed, blend, offset, hold})]);
-    hold = seconds into the clip to freeze on (e.g. a frozen frog). c.place(B, f, pos, yaw, k) keys the root (yaw 0 = as imported).
+    hold = seconds into the clip to freeze on (an animal that sits quite still). c.place(B, f, pos, yaw, k) keys the root (yaw 0 = as imported).
     c.clips lists the clip names; c.meshes the mesh objects (tint with cast.tint)."""
     def __init__(s, path, length=1., coll=None, name='creature'):
         coll = coll or bpy.context.scene.collection

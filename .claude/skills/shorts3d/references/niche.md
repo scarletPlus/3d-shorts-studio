@@ -17,6 +17,16 @@ Then read their channel. Which of their videos did far better than their usual? 
 - Famous channels with huge numbers prove interest but also raise the bar.
 - No results is not a gap by itself. Often it means nobody cares, or that people use other words. Try three phrasings.
 
+## Check that it can carry stories
+
+Write ten story titles for the niche in five minutes. Good signs:
+
+- **Somebody has a problem and finds a clever way out**, again and again: soldiers, animals, doctors, engineers, sailors, bacteria.
+- **There is a giant to beat:** a stronger army, the cold, a disease, the sea, a deadline.
+- The sources are open: reports, archives, papers, museums.
+
+If you only find facts ("the ten biggest…") and no stories, the niche is too thin for this kind of video.
+
 ## Offer exactly three
 
 One close to what already works for them, one with more room, one bolder. For each: the promise in one sentence, why it fits them, the proof with view counts, three titles, and the honest downside (crowded, hard to source, slow to render, sensitive). Recommend one and say why.
@@ -27,9 +37,13 @@ One close to what already works for them, one with more room, one bolder. For ea
 - Cutaways: see through the ground, the wall, the wing.
 - Scale: tiny next to huge.
 
-Weak fits: interviews, opinions, faces and acting, recipes, anything where the real footage is free and better.
+Weak fits: interviews, opinions, long talks between faces, recipes, anything where the real footage is free and better.
 
 ## Think twice about
 
 - Wars that are still going on, medical or money advice, videos made for small children (they follow separate YouTube rules and earn less).
-- "Top 10" lists and mass-made fact channels: easy to copy, and platforms push repeated, low-effort content down.
+- "Top 10" lists and mass-made fact channels: easy to copy, and a channel whose videos feel interchangeable may not earn money (`SKILL.md`, "Never repeat yourself").
+
+## Afterwards
+
+A niche is a first guess. After about ten videos, look at `channel/LESSONS.md` together: which subjects held people, which did not? Move toward the ones that did.

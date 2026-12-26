@@ -7,7 +7,7 @@ from scipy.signal import resample_poly
 
 SR = 48000
 _here = os.path.dirname(os.path.abspath(__file__))
-# this kit's sounds, then the channel's master kit (a video's copy lives in <video>/kit; the master is <channel>/kit). Python reads files directly, so sounds need no copying.
+# the sounds of this repo: assets/sfx (Python reads the files directly, nothing is copied into a video)
 ROOTS = [r for r in dict.fromkeys([os.path.join(_here, 'assets', 'sfx'), os.path.join(_here, '..', '..', 'assets', 'sfx')]) if os.path.isdir(r)]
 _cache = {}
 CACHE = os.path.join(_here, '..', '..', 'data', 'audio-cache')   # decoded long recordings (safe to delete)

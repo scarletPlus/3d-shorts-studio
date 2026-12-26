@@ -1,8 +1,8 @@
-// The checks every finished video goes through: loudness, black frames, reading time, and what Whisper heard in the voice.
+// The checks every finished video goes through: loudness, black frames, reading time, what Whisper heard in the voice, and the swipe check.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { P, vdir, readJSON } from '../../app/lib/core.mjs';
+import { P, PY, vdir, readJSON } from '../../app/lib/core.mjs';
 import { loudness, seconds } from './mux.mjs';
 export function check(slug, env) {
   const d = vdir(slug), f = path.join(d, `${slug}.mp4`), items = []; const add = (name, ok, value) => items.push({ name, ok, value });
@@ -14,5 +14,6 @@ export function check(slug, env) {
   const r = spawnSync(process.execPath, [P('engine/core/render/readcheck.mjs'), d, '--size', '1080x1920'], { encoding: 'utf8', env, windowsHide: true }), bad = (r.stdout || '').split('\n').filter(x => /^BAD(?!\s+hud)/.test(x));   // live counters (hud…) change on purpose
   add('Text stays long enough to read', !bad.length, r.status === 2 ? 'no extra text on screen' : bad.length ? bad.map(x => { const m = /at\s+([\d.]+)s.*?need\s+([\d.]+)s\s+got\s+([\d.]+)s\s+"(.*)"/.exec(x); return m ? `“${m[4]}” at ${(+m[1]).toFixed(1)} s is up for ${(+m[3]).toFixed(1)} s, needs ${(+m[2]).toFixed(1)} s` : x; }).join('; ').slice(0, 600) : 'all of it');
   const h = readJSON(path.join(d, 'voice/heard.json')); if (h) { const w = Object.entries(h).filter(([, k]) => k < .8).map(([i]) => i); add('Voice says the script', !w.length, w.length ? 'listen to lines ' + w.join(', ') : 'every line'); }
+  if (PY() && spawnSync(PY(), [P('engine/tools/strip.py'), d, 'video'], { env, windowsHide: true }).status === 0) { const w = readJSON(path.join(d, 'sheets/strip.json'), {}).holds || []; add('The picture keeps changing', !w.length, w.length ? `hardly changes at ${w.map(x => `${x.a.toFixed(1)}–${x.b.toFixed(1)} s`).join(', ')}: people may swipe there` : 'no still stretch over 1.5 s'); }
   const n = items.filter(i => !i.ok); return { items, text: n.length ? 'Needs a look: ' + n.map(i => `${i.name} (${i.value})`).join('; ') : 'All checks passed.' };
 }
